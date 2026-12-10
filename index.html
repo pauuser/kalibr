@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Калибр-Симулятор</title>
+<meta name="claude:search" content="Интерактивный симулятор гибридной команды людей и ИИ-агентов для разработки таск-трекера. Пользователь выбирает режим автономии для каждой из десяти операций, двигает ползунки ошибок агента, потока заявок и доверия ревьюеров и сразу видит прогноз времени, ошибок в production, Override Accuracy, удовлетворённости и нагрузки. Есть пошаговый реплей одной заявки и график загрузки по дням. Похож на пульт настройки или модель Монте-Карло.">
+<style>
+/* VOICE: деловой, как графика хорошей газеты — прогноз, а не реклама.
+   IDEA: пульт калибровки — режимы операций как переключатели, результат как приборы.
+   PICTURE: живые приборы-итоги рядом с пультом, лента реплея заявки, график загрузки.
+   COLOUR/TYPE: цвета презентации «Калибр» — тёмно-синий, бирюзовый, малиновый акцент, светлый фон; Manrope.
+   LAYOUT: шапка с пресетами; пульт слева, приборы справа; ниже матрица, загрузка, реплей, допущения. */
+:root{color-scheme:light dark;--bg:light-dark(#F8F6F0,#0F1826);--card:light-dark(#ffffff,#16233A);--ink:light-dark(#132239,#E9EDF2);--mut:light-dark(#4F6174,#9DAABA);--line:light-dark(#D5D8D6,#2A3A52);--teal:light-dark(#176D7B,#4FB3C1);--crim:light-dark(#B32949,#F07A93);--navy:#132239;--soft:light-dark(#EDEFEA,#1C2B44)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,"Segoe UI",Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1,h2{line-height:1.08;text-wrap:balance;margin:0}h2{font-size:clamp(24px,2.6vw,32px);margin-bottom:6px}
+.lead{color:var(--mut);margin:0 0 18px;max-width:70ch}.small{font-size:13px;color:var(--mut)}
+button,select,input{font:inherit;color:inherit}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<style>
+.top{background:var(--navy);color:#F8F6F0}
+.top h1{font-size:clamp(32px,4.4vw,50px);font-weight:800}
+.top p{color:#C9D2DC;max-width:72ch;margin:10px 0 20px}
+.presets{display:flex;flex-wrap:wrap;gap:8px}
+.presets button{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid #4F6174;background:transparent;color:#F8F6F0;cursor:pointer;font-weight:600}
+.presets button[aria-pressed=true]{background:#F8F6F0;color:#132239;border-color:#F8F6F0}
+.presets .custom{border-style:dashed;cursor:default}
+#pdesc{margin-top:12px;color:#C9D2DC;font-size:15px;min-height:1.5em}
+</style>
+<header class="band top"><div class="wrap">
+  <h1>Калибр-Симулятор</h1>
+  <p>Прогноз симуляционного пилота для команды Track Tracker: 8 недель потока небольших изменений фильтра, 10 операций матрицы, люди и ИИ-агенты. Выберите конфигурацию или настройте свою — результаты пересчитываются сразу.</p>
+  <div class="presets" id="presets" role="group" aria-label="Готовые конфигурации"></div>
+  <div id="pdesc"></div>
+</div></header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.panel{order:2}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.panel h3{margin:0 0 12px;font-size:17px}
+.ctl{margin-bottom:16px}.ctl label{display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:15px}
+.ctl output{font-variant-numeric:tabular-nums;color:var(--teal);white-space:nowrap}
+.ctl input[type=range]{width:100%;height:44px;accent-color:var(--teal)}
+.ctl .hint{font-size:13px;color:var(--mut);margin-top:-6px}
+.tog{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:6px 0;cursor:pointer}
+.tog input{width:22px;height:22px;accent-color:var(--teal);flex:none;margin-top:2px}
+.tog span{font-size:15px}.tog small{display:block;color:var(--mut);font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.kpi .t{font-size:14px;color:var(--mut);font-weight:600}
+.kpi .v{font-size:clamp(30px,3.4vw,42px);font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums;margin:4px 0}
+.kpi .d{font-size:14px;font-variant-numeric:tabular-nums}
+.kpi .g{font-size:13px;margin-top:6px;font-weight:600}
+.ok{color:var(--teal)}.bad{color:var(--crim)}
+.kpi .rng{font-size:13px;color:var(--mut)}
+.status{margin:14px 0 0;font-size:13px;color:var(--mut)}
+.verdict{margin:0 0 14px;font-size:18px;font-weight:700;max-width:70ch}
+</style>
+<section class="band"><div class="wrap main">
+  <div class="panel" id="panel">
+    <h3>Условия</h3>
+    <div class="ctl"><label for="agentErr">Ошибки агентов <output id="o_agentErr"></output></label><input id="agentErr" type="range" min="0.5" max="2.5" step="0.1" value="1"><div class="hint">×1 — оценка по AI Affinity и проблемности операции</div></div>
+    <div class="ctl"><label for="arrivals">Поток заявок в день <output id="o_arrivals"></output></label><input id="arrivals" type="range" min="2" max="7" step="0.5" value="4"><div class="hint">в недели 4 и 8 (релиз) — в 1,5 раза больше</div></div>
+    <div class="ctl"><label for="bias">Ревьюеры с automation bias <output id="o_bias"></output></label><input id="bias" type="range" min="0" max="100" step="5" value="30"></div>
+    <div class="ctl"><label for="aversion">Ревьюеры с algorithm aversion <output id="o_aversion"></output></label><input id="aversion" type="range" min="0" max="100" step="5" value="20"><div class="hint">остальные — с калиброванным доверием</div></div>
+    <div class="ctl"><label for="extra">Доп. ревью на задачу <output id="o_extra"></output></label><input id="extra" type="range" min="0" max="30" step="5" value="0"></div>
+    <div class="ctl"><label for="sample">Выборка проверки в HOTL <output id="o_sample"></output></label><input id="sample" type="range" min="0" max="100" step="5" value="30"></div>
+    <label class="tog"><input type="checkbox" id="training"><span>Допуск через обучение на ошибочных советах<small>наставник, ревью в паре, контрольные задачи</small></span></label>
+    <label class="tog"><input type="checkbox" id="adaptive"><span>Переключение режимов в пик релиза<small>выборка HOTL до 50%, агент чаще эскалирует, доступ разбирает senior</small></span></label>
+  </div>
+  <div>
+    <p class="verdict" id="verdict">Считаю…</p>
+    <div class="kpis" id="kpis"></div>
+    <p class="status" id="status">Прогноз модели, а не замер. Сравнение — с конфигурацией «Как сейчас» при тех же условиях.</p>
+  </div>
+</div></section>
+
+<style>
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td select{min-height:44px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-weight:700}
+.mtag{display:inline-block;padding:2px 8px;border-radius:6px;font-size:13px;font-weight:700}
+</style>
+<section class="band" style="background:var(--soft)"><div class="wrap">
+  <h2>Матрица режимов</h2>
+  <p class="lead">Режим каждой операции можно поменять. HIC — решение человека, HITL — агент эскалирует при сомнении, HOTL — агент работает, человек проверяет выборку и сбои, HOOTL — без человека, HAM — человек делает сам с подсказками ИИ, MAN — вручную.</p>
+  <div class="scroll"><table class="stack" id="matrix"><thead><tr><th>Операция</th><th>Владелец</th><th>F / C / W</th><th>AI Affinity</th><th>Риск дефекта: человек</th><th>Риск дефекта: агент</th><th>Режим</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<style>
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;margin:8px 0 0}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+</style>
+<section class="band"><div class="wrap">
+  <h2>Загрузка ключевых ролей по дням</h2>
+  <p class="lead">Доля времени, которое роль может отдать этому потоку. Выше 70% внимательность проверок падает, выше 100% растёт очередь. Серые полосы — недели релиза. Один типичный прогон.</p>
+  <div class="fig"><svg id="load" role="img" aria-label="График загрузки ролей по дням"></svg></div>
+  <div class="legend" id="loadLegend"></div>
+</div></section>
+
+<style>
+.replay-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.btn{min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--teal);background:var(--teal);color:#fff;font-weight:700;cursor:pointer}
+.btn.alt{background:transparent;color:var(--teal)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.step{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+@media(max-width:640px){.step{grid-template-columns:minmax(0,1fr)}}
+.step b{font-size:15px}.step .who{font-size:13px;color:var(--mut)}
+.track{position:relative;height:16px;background:var(--soft);border-radius:4px}
+.track span{position:absolute;top:0;height:16px;border-radius:4px}
+.step .notes{font-size:13px;color:var(--mut);grid-column:2}
+@media(max-width:640px){.step .notes{grid-column:1}}
+.res{margin-top:14px;font-weight:700}
+</style>
+<section class="band" style="background:var(--soft)"><div class="wrap">
+  <h2>Реплей одной заявки</h2>
+  <p class="lead">Как одна заявка проходит 10 операций в текущей конфигурации: кто работает, где точки синхронизации, где ловятся ошибки. Полоса — время от старта заявки.</p>
+  <div class="replay-head"><button class="btn" id="next">Другая заявка</button><button class="btn alt" id="rel" aria-pressed="false">Неделя релиза: выкл</button><span class="small" id="rinfo"></span></div>
+  <ol class="steps" id="steps"></ol>
+  <p class="res" id="rres"></p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Допущения модели</h2>
+  <p class="lead">Модель откалибрована на исходные данные кейса MWS: 4,5 ч на задачу, около 12 ошибок в production в месяц, удовлетворённость 6,5, около 30% работы с ИИ. Остальные параметры — экспертные оценки, их проверит реальный пилот.</p>
+  <details><summary style="cursor:pointer;font-weight:700;min-height:44px">Параметры и источники</summary>
+  <div class="scroll"><table class="stack" id="assump"><thead><tr><th>Что</th><th>Значение</th><th>Основание</th></tr></thead><tbody></tbody></table></div>
+  </details>
+  <p class="small" style="margin-top:18px">Источники: Parasuraman, Sheridan &amp; Wickens (2000); Lee &amp; See (2004); Schemmer et al. (2023); Wolfberg (2025); Pelechano et al. (2026, HAAS); Wulf et al. (2025); Ge et al. (2025); Centeio Jorge et al. (2026); Sharp, Jackson &amp; Shaw (2026); Collins, Brown &amp; Newman (1987); Hart &amp; Staveland (1988); Mathieu et al. (2000); K. Lewis (2003); Vaccaro, Almaatouq &amp; Malone (2024).</p>
+</div></section>
+
+<script>
+/*
+ * Калибр-Симулятор — модель симуляционного пилота гибридной MAS-команды Track Tracker (MWS).
+ * Один файл используется и в прогонах (node run.js), и в интерактивном демо (браузер).
+ *
+ * Единица времени — рабочий час. 1 день = 8 рабочих часов. Горизонт — 8 недель (40 рабочих дней),
+ * недели 4 и 8 — подготовка релиза (поток заявок ×1.5).
+ * Каждая заявка — небольшое изменение фильтра Track Tracker, проходящее 10 операций матрицы «Калибра».
+ */
+(function (root) {
+  'use strict';
+
+  // ---------- 10 операций матрицы (слайд 11 презентации) ----------
+  // h — ручные трудозатраты, ч (сумма 1,48 ч ≈ 28 ч / 20 задач из расчёта на слайде 8)
+  // kind: req — ошибка требований; code — ошибка кода/доступа; test — слабые тесты;
+  //       gate_test — ложный «зелёный»; gate_review — допуск; kb — запись правила
+  // inspect — какие скрытые дефекты операция может обнаружить «выше по течению» и с какой базовой вероятностью
+  var OPS = [
+    { id: 1, name: 'Уточнить запрос', role: 'analyst', F: .50, C: .40, W: .45, aff: .48, h: .15, kind: 'req', deps: [] },
+    { id: 2, name: 'Найти действующее правило', role: 'analyst', F: .80, C: .35, W: .20, aff: .79, h: .12, kind: 'req', deps: [1] },
+    { id: 3, name: 'Решение по архиву', role: 'po', F: .40, C: .60, W: .80, aff: .26, h: .15, kind: 'req', deps: [2], inspect: { req: .50 } },
+    { id: 4, name: 'Утвердить критерии приёмки', role: 'po', F: .60, C: .50, W: .55, aff: .53, h: .10, kind: 'req', deps: [3], inspect: { req: .30 } },
+    { id: 5, name: 'Черновик патча', role: 'dev', F: .70, C: .55, W: .30, aff: .73, h: .35, kind: 'code', deps: [4] },
+    { id: 6, name: 'Разобрать влияние на доступ', role: 'tl', F: .50, C: .70, W: .75, aff: .49, h: .10, kind: 'code', deps: [5], inspect: { code: .35 } },
+    { id: 7, name: 'Подготовить тесты', role: 'qa', F: .70, C: .45, W: .30, aff: .72, h: .18, kind: 'test', deps: [4] },
+    { id: 8, name: 'Запустить базовые тесты', role: 'qa', F: .90, C: .30, W: .10, aff: .84, h: .10, kind: 'gate_test', deps: [6, 7], machine: .20 },
+    { id: 9, name: 'Допустить патч к выпуску', role: 'tl', F: .75, C: .60, W: .70, aff: .60, h: .15, kind: 'gate_review', deps: [8], inspect: { code: .55, req: .25 } },
+    { id: 10, name: 'Опубликовать правило', role: 'analyst', F: .85, C: .30, W: .30, aff: .70, h: .08, kind: 'kb', deps: [9] }
+  ];
+
+  var ROLES = {
+    analyst: { label: 'Аналитики', people: 3, share: .40, wait: .15 },
+    po:      { label: 'PO', people: 1, share: .35, wait: .40 },
+    dev:     { label: 'Разработчики', people: 9, share: .25, wait: .15 },
+    tl:      { label: 'TechLead', people: 1, share: .35, wait: .35 },
+    qa:      { label: 'QA Auto', people: 2, share: .35, wait: .25 }
+  };
+  function capacity(role) { var r = ROLES[role]; return r.people * r.share * 8; } // ч/день на этот поток
+
+  // Профили уместного доверия (Schemmer et al., 2023): sens = P(отклонить ошибочный совет), spec = P(принять верный)
+  var PROFILES = {
+    calibrated: { label: 'Калиброванное доверие', sens: .80, spec: .92 },
+    bias:       { label: 'Automation bias', sens: .50, spec: .98 },
+    aversion:   { label: 'Algorithm aversion', sens: .85, spec: .65 }
+  };
+  var PEER_SENS = .70; // человек проверяет работу человека
+
+  var MODES = ['MAN', 'HAM', 'HIC', 'HITL', 'HOTL', 'HOOTL'];
+
+  // ---------- Сценарии ----------
+  var SCENARIOS = {
+    S0: {
+      key: 'S0', title: 'Как сейчас',
+      desc: 'Люди выполняют операции, ИИ — пассивный помощник (HAM) в 4 операциях.',
+      modes: { 1: 'HAM', 2: 'MAN', 3: 'MAN', 4: 'MAN', 5: 'HAM', 6: 'MAN', 7: 'HAM', 8: 'HAM', 9: 'MAN', 10: 'MAN' },
+      sample: 0, overhead: 0, mix: { calibrated: .5, bias: .3, aversion: .2 },
+      kb: false, adaptive: false, training: false, harness: false, clarity: 0, identity: 0
+    },
+    S1: {
+      key: 'S1', title: 'Наивный гибрид',
+      desc: 'Агенты выполняют все операции, люди выборочно надзирают (HOTL) и следят за потоком логов.',
+      modes: { 1: 'HOTL', 2: 'HOTL', 3: 'HOTL', 4: 'HOTL', 5: 'HOTL', 6: 'HOTL', 7: 'HOTL', 8: 'HOTL', 9: 'HOTL', 10: 'HOTL' },
+      sample: .15, overhead: .08, mix: { calibrated: .5, bias: .3, aversion: .2 },
+      kb: false, adaptive: false, training: false, harness: true, clarity: -.3, identity: -.3
+    },
+    S2: {
+      key: 'S2', title: 'Калибр: только матрица',
+      desc: 'Режимы по матрице делегирования, журнал решений, точки синхронизации вместо потока логов.',
+      modes: { 1: 'HITL', 2: 'HITL', 3: 'HIC', 4: 'HIC', 5: 'HITL', 6: 'HIC', 7: 'HITL', 8: 'HOTL', 9: 'HIC', 10: 'HIC' },
+      sample: .30, overhead: .02, mix: { calibrated: .70, bias: .15, aversion: .15 },
+      kb: true, adaptive: false, training: false, harness: true, clarity: .3, identity: 0
+    },
+    S3: {
+      key: 'S3', title: 'Калибр полностью',
+      desc: 'Матрица + допуск к ревью через обучение на ошибочных советах + переключение режимов в пик релиза.',
+      modes: { 1: 'HITL', 2: 'HITL', 3: 'HIC', 4: 'HIC', 5: 'HITL', 6: 'HIC', 7: 'HITL', 8: 'HOTL', 9: 'HIC', 10: 'HIC' },
+      sample: .30, overhead: .02, mix: { calibrated: .70, bias: .15, aversion: .15 },
+      kb: true, adaptive: true, training: true, harness: true, clarity: .3, identity: .2
+    }
+  };
+
+  // ---------- Общие параметры (все — допущения, кроме отмеченных «кейс») ----------
+  var DEFAULTS = {
+    days: 40, arrivals: 4.0,           // заявок в день (≈84 в месяц)
+    releaseWeeks: [4, 8], releaseMult: 1.5,
+    agentErr: 1.0,                      // множитель ошибок агента (стресс-тест)
+    reviewExtraMin: 0,                  // дополнительные минуты ревью на задачу (стресс-тест, как на слайде 8)
+    mixOverride: null,                  // принудительный профиль ревьюеров
+    sampleOverride: null,
+    rate: 2000, callCost: 15, harnessPerTask: 75, // ₽ (слайд 8)
+    fatiguePenalty: .35,
+    hitlFlagDefect: .60, hitlFlagFalse: .15,
+    fixFail: .10,
+    seed: 1
+  };
+
+  // ---------- RNG ----------
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function makeRng(seed) {
+    var u = mulberry32(seed);
+    var r = function () { return u(); };
+    r.exp = function (mean) { return -Math.log(1 - u()) * mean; };
+    r.norm = function () { var a = u() || 1e-9, b = u(); return Math.sqrt(-2 * Math.log(a)) * Math.cos(2 * Math.PI * b); };
+    r.logn = function (med, s) { return med * Math.exp(s * r.norm()); };
+    r.pois = function (l) { var L = Math.exp(-l), k = 0, p = 1; do { k++; p *= u(); } while (p > L); return k - 1; };
+    r.pick = function (mix) { var x = u(), c = 0, k; for (k in mix) { c += mix[k]; if (x < c) return k; } return k; };
+    return r;
+  }
+
+  // ---------- Вероятности ошибок ----------
+  var KIND_W = { req: .8, code: 2.7, test: 1, gate_test: 1, gate_review: 1, kb: 1 }; // ошибки требований реже доходят до кода, ошибки кода чаще
+  function pHuman(op) { return (.012 + .055 * op.C + .035 * op.W) * KIND_W[op.kind]; }
+  function pAgent(op, P) { return Math.min(.95, (.01 + .20 * Math.pow(1 - op.aff, 1.5) + .08 * op.W) * KIND_W[op.kind] * P.agentErr); }
+  function agentTime(op) { return op.id === 5 ? .10 : .04; }
+  function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+
+  // ---------- Симуляция одного сценария ----------
+  function simulate(scenKey, params) {
+    var S0_ = SCENARIOS[scenKey], S = {}, k;
+    for (k in S0_) S[k] = S0_[k];
+    if (params && params.adaptive !== undefined) S.adaptive = params.adaptive;
+    if (params && params.training !== undefined) S.training = params.training;
+    var P = {};
+    for (k in DEFAULTS) P[k] = DEFAULTS[k];
+    for (k in (params || {})) if (params[k] !== undefined) P[k] = params[k];
+    var modes = (P.modesOverride) ? P.modesOverride : S.modes;
+    var mix = P.mixOverride || S.mix;
+    var sampleBase = P.sampleOverride != null ? P.sampleOverride : S.sample;
+    var rng = makeRng(P.seed * 7919 + scenKey.charCodeAt(1));
+
+    var res = {
+      tasks: 0, lead: [], escaped: 0, escapedReq: 0, escapedCode: 0,
+      hours: { analyst: 0, po: 0, dev: 0, tl: 0, qa: 0 }, routineHours: 0, reworkHours: 0, incidentHours: 0,
+      agentCalls: 0, TP: 0, FN: 0, FP: 0, TN: 0, agentDefects: 0,
+      utilDays: { analyst: [], po: [], dev: [], tl: [], qa: [] }, daily: []
+    };
+    var kbStale = .3; // доля устаревших правил в базе в начале
+
+    var util = { analyst: .3, po: .3, dev: .3, tl: .3, qa: .3 };
+
+    for (var d = 0; d < P.days; d++) {
+      var week = Math.floor(d / 5) + 1;
+      var release = P.releaseWeeks.indexOf(week) >= 0;
+      var n = rng.pois(P.arrivals * (release ? P.releaseMult : 1));
+      var dayHours, dayRes, pass, seedState;
+      // Два прохода: загрузка дня влияет на ожидание и внимательность проверок
+      var est = { analyst: util.analyst, po: util.po, dev: util.dev, tl: util.tl, qa: util.qa };
+      var dayStart = rng(); // фиксируем случайность дня для обоих проходов
+      for (pass = 0; pass < 2; pass++) {
+        var dr = makeRng(Math.floor(dayStart * 1e9) + 17);
+        dayHours = { analyst: 0, po: 0, dev: 0, tl: 0, qa: 0 };
+        dayRes = [];
+        for (var i = 0; i < n; i++) dayRes.push(simTask(dr, P, S, modes, mix, sampleBase, est, release, dayHours, kbStale));
+        var newEst = {};
+        for (var r in dayHours) newEst[r] = .5 * util[r] + .5 * dayHours[r] / capacity(r); // перенос части очереди со вчера
+        est = newEst;
+      }
+      // фиксация результатов дня
+      for (var j = 0; j < dayRes.length; j++) {
+        var t = dayRes[j];
+        res.tasks++; res.lead.push(t.lead);
+        res.escaped += t.escReq + t.escCode; res.escapedReq += t.escReq; res.escapedCode += t.escCode;
+        res.routineHours += t.routine; res.incidentHours += t.incident; res.reworkHours += t.rework; res.agentCalls += t.calls;
+        res.TP += t.TP; res.FN += t.FN; res.FP += t.FP; res.TN += t.TN; res.agentDefects += t.agentDefects;
+        if (S.kb) kbStale = clamp(kbStale * .97 + (t.kbMiss ? .02 : 0), .03, .5);
+      }
+      for (var rr in dayHours) {
+        res.hours[rr] += dayHours[rr];
+        res.utilDays[rr].push(dayHours[rr] / capacity(rr));
+      }
+      util = est;
+      res.daily.push({ day: d + 1, release: release, tasks: n, qaUtil: dayHours.qa / capacity('qa'), tlUtil: dayHours.tl / capacity('tl'), poUtil: dayHours.po / capacity('po') });
+    }
+    return summarize(res, P, S, modes);
+  }
+
+  function simTask(rng, P, S, modes, mix, sampleBase, util, release, dayHours, kbStale, trace) {
+    var T = { incident: 0, escReq: 0, escCode: 0, routine: 0, rework: 0, calls: 0, TP: 0, FN: 0, FP: 0, TN: 0, agentDefects: 0, kbMiss: false };
+    var latent = { req: 0, code: 0 }, testWeak = false, falseGreen = false;
+    var finish = {};
+    var adaptiveOn = S.adaptive && release;
+    var sample = adaptiveOn ? Math.max(sampleBase, .5) : sampleBase;
+    var flagD = adaptiveOn ? .75 : P.hitlFlagDefect, flagF = adaptiveOn ? .25 : P.hitlFlagFalse;
+    var extra = P.reviewExtraMin / 60 / 5; // доп. минуты на задачу, распределены по ~5 проверкам
+
+    function addH(role, h, opF) { dayHours[role] += h; if (opF >= .8) T.routine += h; }
+    function wait(role) {
+      var u = clamp(util[role], 0, .92);
+      return rng.exp(ROLES[role].wait / (1 - u) * (1 - .3)); // при загрузке 30% — базовое ожидание
+    }
+    function fatigue(role) {
+      var pen = P.fatiguePenalty * (S.adaptive ? .5 : 1);
+      return 1 - pen * clamp((util[role] - .7) / .3, 0, 1);
+    }
+    function reviewer(role) {
+      var prof = PROFILES[rng.pick(mix)];
+      var sens = prof.sens, spec = prof.spec;
+      if (S.training) { sens = Math.min(.95, sens + .08); spec = Math.min(.97, spec + .04); }
+      sens = clamp(sens + (P.sensShift || 0), .05, .98);
+      return { sens: sens * fatigue(role), spec: spec };
+    }
+    // человек решает по результату агента; возвращает true, если дефект пойман
+    function judge(role, defect) {
+      var rv = reviewer(role);
+      if (defect) { if (rng() < rv.sens) { T.TP++; return true; } T.FN++; return false; }
+      if (rng() < rv.spec) { T.TN++; } else { T.FP++; return 'fp'; }
+      return false;
+    }
+    function addDefect(op) {
+      if (op.kind === 'req') latent.req++;
+      else if (op.kind === 'code') latent.code++;
+      else if (op.kind === 'test') testWeak = true;
+      else if (op.kind === 'gate_test') falseGreen = true;
+      else if (op.kind === 'kb') T.kbMiss = true;
+    }
+    function lateFix(type) { // возврат на доработку после обнаружения ниже по течению
+      var dur = 0, h;
+      if (type === 'req') {
+        h = .10; addH('analyst', h, 0); T.rework += h; dur += wait('analyst') + h;
+        h = .05; addH('po', h, 0); T.rework += h; dur += wait('po') + h;
+      } else {
+        if (S.key === 'S0') { h = .25; addH('dev', h, 0); T.rework += h; dur += wait('dev') + h; }
+        else { T.calls++; h = .10; addH('dev', h, 0); T.rework += h; dur += .10 + wait('dev') + h; }
+        h = .03; addH('qa', h, 0); T.rework += h; dur += .20 + h; // повторный прогон тестов
+      }
+      return dur;
+    }
+
+    for (var i = 0; i < OPS.length; i++) {
+      var op = OPS[i], mode = modes[op.id];
+      var start = 0;
+      for (var q = 0; q < op.deps.length; q++) start = Math.max(start, finish[op.deps[q]]);
+      var dur = 0, defect = false, h, ev = { id: op.id, name: op.name, mode: mode, notes: [] };
+      var role = op.role;
+      if (adaptiveOn && op.id === 6) { role = 'dev'; ev.notes.push('пик релиза: разбор доступа передан допущенному senior-разработчику'); }
+      ev.role = role;
+
+      if (mode === 'MAN' || mode === 'HAM') {
+        h = rng.logn(op.h, .35) * (mode === 'HAM' ? .8 : 1) + extra * 0;
+        if (mode === 'HAM') T.calls++;
+        addH(role, h, op.F);
+        dur = wait(role) + h;
+        var ph = pHuman(op) * (mode === 'HAM' ? .9 : 1);
+        if (op.id === 2 && S.kb) ph *= (.6 + kbStale);
+        defect = rng() < ph;
+        ev.notes.push(mode === 'HAM' ? 'человек выполняет, ИИ подсказывает' : 'выполняет человек');
+        if (defect) ev.notes.push('человек допустил ошибку');
+      } else {
+        T.calls++;
+        dur = agentTime(op);
+        var pa = pAgent(op, P);
+        if (op.id === 2 && S.kb) pa *= (.6 + kbStale);
+        defect = rng() < pa;
+        if (defect) T.agentDefects++;
+        ev.notes.push('агент подготовил результат' + (defect ? ' — с ошибкой' : ''));
+        addH(role, S.overhead, 0); // мониторинг потока агента
+        var reviewH = .5 * op.h + extra;
+        var caught = false, fp = false;
+        if (mode === 'HOOTL') {
+          // без человека
+        } else if (mode === 'HOTL') {
+          if (rng() < sample) { // выборочная проверка, не блокирует поток
+            addH(role, reviewH, op.F); ev.notes.push('попал в выборку: человек проверяет параллельно');
+            var jr = judge(role, defect);
+            if (jr === true) { caught = true; } else if (jr === 'fp') fp = true;
+          }
+        } else if (mode === 'HITL') {
+          var flagged = defect ? rng() < flagD : rng() < flagF;
+          if (flagged) {
+            addH(role, reviewH, op.F); ev.notes.push('агент сомневается и эскалирует человеку');
+            dur += wait(role) + reviewH;
+            var j2 = judge(role, defect);
+            if (j2 === true) caught = true; else if (j2 === 'fp') fp = true;
+          }
+        } else if (mode === 'HIC') {
+          addH(role, reviewH, op.F); ev.notes.push('обязательное решение человека');
+          dur += wait(role) + reviewH;
+          var j3 = judge(role, defect);
+          if (j3 === true) caught = true; else if (j3 === 'fp') fp = true;
+          if (!defect && rng() < pHuman(op) * .5) { defect = true; ev.notes.push('ошибка в решении человека'); } // ошибка собственного решения человека
+        }
+        if (caught) {
+          ev.notes.push('человек нашёл ошибку агента, исправлено');
+          h = .25 * op.h; addH(role, h, 0); T.rework += h; T.calls++;
+          dur += agentTime(op) + h + (mode === 'HOTL' ? 0 : 0);
+          if (rng() >= P.fixFail) defect = false;
+        }
+        if (fp) { ev.notes.push('человек отклонил верный результат — лишняя переделка'); // часто вручную
+          h = .5 * op.h; addH(role, h, 0); T.rework += h;
+          if (mode !== 'HOTL') dur += h;
+        }
+      }
+      if (op.machine) dur += op.machine;
+      if (defect) addDefect(op);
+
+      // ---- обнаружение скрытых дефектов выше по течению ----
+      if (op.kind === 'gate_test') {
+        if (!falseGreen && latent.code > 0) {
+          var cov = testWeak ? .45 : .75, found = 0;
+          for (var c = 0; c < latent.code; c++) if (rng() < cov) found++;
+          if (found > 0) {
+            latent.code -= found; ev.notes.push('тесты нашли ошибку кода: QA разбирает сбой, патч на доработку');
+            // сбой разбирает QA (во всех режимах), затем исправление
+            h = .15; addH('qa', h, 0); T.rework += h; dur += wait('qa') + h;
+            dur += lateFix('code');
+          }
+        }
+      } else if (op.inspect) {
+        var humanLooks = (mode === 'MAN' || mode === 'HAM' || mode === 'HIC' || mode === 'HITL');
+        var sens;
+        if (mode === 'MAN' || mode === 'HAM') sens = PEER_SENS * fatigue(role);
+        else if (mode === 'HIC' || mode === 'HITL') sens = reviewer(role).sens;
+        else sens = .5 * (rng() < sample ? 1.6 : 1) * .6; // ИИ-ревьюер (HOTL/HOOTL) + редкая выборка
+        if (mode === 'HITL') sens *= .5; // человек смотрит только эскалации
+        for (var typ in op.inspect) {
+          var cnt = latent[typ], fnd = 0;
+          for (var c2 = 0; c2 < cnt; c2++) if (rng() < op.inspect[typ] * sens) fnd++;
+          if (fnd > 0) { latent[typ] -= fnd; dur += lateFix(typ); ev.notes.push('найдена ' + (typ === 'req' ? 'ошибка требований' : 'ошибка кода') + ' с предыдущих шагов — возврат'); }
+        }
+      }
+      finish[op.id] = start + dur; ev.start = start; ev.end = start + dur; ev.defect = defect;
+      if (falseGreen && op.kind === 'gate_test') ev.notes.push('ложный «зелёный»: отчёт показал успех');
+      if (trace) trace.push(ev);
+    }
+    T.escReq = latent.req; T.escCode = latent.code;
+    var inc = latent.req + latent.code; // разбор инцидента в production (тушение пожаров)
+    if (inc > 0) { addH('dev', 1.0 * inc, 0); addH('qa', .3 * inc, 0); addH('tl', .2 * inc, 0); T.incident = 1.5 * inc; }
+    T.lead = finish[10];
+    if (trace) trace.result = { escReq: latent.req, escCode: latent.code, lead: T.lead };
+    return T;
+  }
+
+  function quantile(a, q) { var s = a.slice().sort(function (x, y) { return x - y; }); var p = (s.length - 1) * q, b = Math.floor(p); return s[b] + (s[Math.min(b + 1, s.length - 1)] - s[b]) * (p - b); }
+  function mean(a) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return a.length ? s / a.length : 0; }
+
+  function aiShare(modes) {
+    var tot = 0, w = 0;
+    for (var i = 0; i < OPS.length; i++) {
+      var m = modes[OPS[i].id]; tot += OPS[i].h;
+      if (m === 'HOTL' || m === 'HITL' || m === 'HOOTL') w += OPS[i].h;
+      else if (m === 'HAM' || m === 'HIC') w += .5 * OPS[i].h;
+    }
+    return w / tot;
+  }
+
+  function summarize(res, P, S, modes) {
+    var n = res.tasks || 1, months = P.days / 21;
+    var totalH = 0, r; for (r in res.hours) totalH += res.hours[r];
+    var util = {}, utilPeak = {};
+    for (r in res.utilDays) { util[r] = mean(res.utilDays[r]); utilPeak[r] = quantile(res.utilDays[r], .95); }
+    var labor = totalH / n;
+    var cost = labor * P.rate + res.agentCalls / n * P.callCost + (S.harness ? P.harnessPerTask : 0);
+    var overrides = res.TP + res.FP;
+    return {
+      scenario: S.key, title: S.title,
+      tasks: res.tasks,
+      leadMedian: quantile(res.lead, .5), leadP85: quantile(res.lead, .85), leadMean: mean(res.lead),
+      prodErrorsMonth: res.escaped / months,
+      escapedReqMonth: res.escapedReq / months, escapedCodeMonth: res.escapedCode / months,
+      laborPerTask: labor, reworkPerTask: res.reworkHours / n, incidentPerTask: res.incidentHours / n, routineShare: res.routineHours / totalH,
+      costPerTask: cost,
+      // Override Accuracy (кейс): доля случаев «ИИ не справился», когда человек верно вмешался
+      overrideAccuracy: (res.TP + res.FN) ? res.TP / (res.TP + res.FN) : null,
+      overridePrecision: overrides ? res.TP / overrides : null, // доля обоснованных отклонений среди всех отклонений
+      reviews: res.TP + res.FN + res.FP + res.TN,
+      aiShare: aiShare(modes),
+      util: util, utilPeak: utilPeak,
+      daily: res.daily, leads: res.lead,
+      clarity: S.clarity, identity: S.identity
+    };
+  }
+
+  // Прокси удовлетворённости (0–10). База 6,5 (кейс) у сценария S0. Веса — допущения, отчёт показывает диапазон.
+  function satisfaction(m, base, w) {
+    w = w || { load: 2.0, rework: 0.8, routine: 0.6, role: 0.6 };
+    function avgUtil(x) { return (x.util.qa + x.util.tl + x.util.po + x.util.dev + x.util.analyst) / 5; }
+    function peakUtil(x) { return Math.max(x.utilPeak.qa, x.utilPeak.tl, x.utilPeak.po); }
+    var load = .5 * (avgUtil(m) / avgUtil(base) - 1) + .5 * (peakUtil(m) / peakUtil(base) - 1);
+    var rework = clamp((m.reworkPerTask + m.incidentPerTask) / (base.reworkPerTask + base.incidentPerTask) - 1, -1, 2);
+    var routineRelief = (base.routineShare - m.routineShare) / base.routineShare;
+    var s = 6.5 - w.load * load - w.rework * rework * .5 + w.routine * routineRelief + w.role * (m.clarity + m.identity);
+    return clamp(s, 0, 10);
+  }
+  function tlx(m) { // прокси субъективной нагрузки QA по шкале NASA-TLX 0–100
+    return clamp(25 + 55 * m.util.qa + 20 * Math.max(0, m.utilPeak.qa - .8) / .2, 0, 100);
+  }
+
+  // Монте-Карло: несколько прогонов и сводка
+  function runMany(scenKey, params, reps) {
+    var out = [];
+    for (var i = 0; i < reps; i++) {
+      var p = {}; for (var k in (params || {})) p[k] = params[k];
+      p.seed = (params && params.seed ? params.seed : 1) * 1000 + i;
+      out.push(simulate(scenKey, p));
+    }
+    return out;
+  }
+
+  // Одна заявка с журналом событий (для демо)
+  function traceOne(scenKey, params, seed, util, release) {
+    var S0_ = SCENARIOS[scenKey], S = {}, k; for (k in S0_) S[k] = S0_[k];
+    var P = {}; for (k in DEFAULTS) P[k] = DEFAULTS[k]; for (k in (params || {})) if (params[k] !== undefined) P[k] = params[k];
+    if (params && params.adaptive !== undefined) S.adaptive = params.adaptive;
+    if (params && params.training !== undefined) S.training = params.training;
+    var modes = P.modesOverride || S.modes, mix = P.mixOverride || S.mix;
+    var sample = P.sampleOverride != null ? P.sampleOverride : S.sample;
+    var tr = []; var u = util || { analyst: .4, po: .45, dev: .3, tl: .5, qa: .3 };
+    simTask(makeRng(seed || 1), P, S, modes, mix, sample, u, !!release, { analyst: 0, po: 0, dev: 0, tl: 0, qa: 0 }, .2, tr);
+    return tr;
+  }
+  var API = { traceOne: traceOne, OPS: OPS, ROLES: ROLES, PROFILES: PROFILES, SCENARIOS: SCENARIOS, DEFAULTS: DEFAULTS, MODES: MODES,
+    simulate: simulate, runMany: runMany, satisfaction: satisfaction, tlx: tlx, quantile: quantile, mean: mean,
+    pHuman: pHuman, pAgent: pAgent, capacity: capacity, aiShare: aiShare };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.CalibrSim = API;
+})(this);
+
+</script>
+<script>
+{
+const M = CalibrSim;
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 1) => v == null || isNaN(v) ? '—' : v.toFixed(d).replace('.', ',');
+const ROLE_L = { analyst: 'Аналитик', po: 'PO', dev: 'Разработчик', tl: 'TechLead', qa: 'QA Auto' };
+const MODE_C = { MAN: '#8A95A0', HAM: '#A9B3BD', HIC: '#132239', HITL: '#176D7B', HOTL: '#79AEB6', HOOTL: '#B32949' };
+const MODE_T = { MAN: '#fff', HAM: '#132239', HIC: '#fff', HITL: '#fff', HOTL: '#132239', HOOTL: '#fff' };
+const REPS = 40;
+let state = { preset: 'S3', modes: { ...M.SCENARIOS.S3.modes } };
+let relTrace = false, traceSeed = 3;
+
+// пресеты
+const presets = $('presets');
+presets.innerHTML = ['S0', 'S1', 'S2', 'S3'].map(k => `<button data-k="${k}">${M.SCENARIOS[k].title}</button>`).join('') + '<button class="custom" id="customTag" hidden aria-pressed="true">Своя конфигурация</button>';
+presets.addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) applyPreset(b.dataset.k); });
+
+function applyPreset(k) {
+  const S = M.SCENARIOS[k];
+  state = { preset: k, modes: { ...S.modes }, custom: false };
+  $('bias').value = Math.round(S.mix.bias * 100); $('aversion').value = Math.round(S.mix.aversion * 100);
+  $('sample').value = Math.round(S.sample * 100);
+  $('training').checked = S.training; $('adaptive').checked = S.adaptive;
+  renderMatrix(); schedule();
+}
+
+// матрица
+function renderMatrix() {
+  const P = { agentErr: +$('agentErr').value };
+  $('matrix').tBodies[0].innerHTML = M.OPS.map(op => {
+    const m = state.modes[op.id];
+    return `<tr><td><b>${op.id}. ${op.name}</b></td><td>${ROLE_L[op.role]}</td><td class="num">${fmt(op.F, 2)} / ${fmt(op.C, 2)} / ${fmt(op.W, 2)}</td><td class="num">${fmt(op.aff, 2)}</td><td class="num">${fmt(M.pHuman(op) * 100, 0)}%</td><td class="num">${fmt(M.pAgent(op, P) * 100, 0)}%</td><td><select data-op="${op.id}" aria-label="Режим операции ${op.id}" style="background:${MODE_C[m]};color:${MODE_T[m]}">${M.MODES.map(x => `<option ${x === m ? 'selected' : ''}>${x}</option>`).join('')}</select></td></tr>`;
+  }).join('');
+}
+$('matrix').addEventListener('change', e => {
+  const s = e.target.closest('select'); if (!s) return;
+  state.modes[s.dataset.op] = s.value; state.custom = true; renderMatrix(); schedule();
+});
+
+// пульт
+const outs = { agentErr: v => '×' + fmt(+v, 1), arrivals: v => fmt(+v, 1), bias: v => v + '%', aversion: v => v + '%', extra: v => v + ' мин', sample: v => v + '%' };
+['agentErr', 'arrivals', 'bias', 'aversion', 'extra', 'sample'].forEach(id => $(id).addEventListener('input', () => {
+  if (id === 'bias' && +$('bias').value + +$('aversion').value > 100) $('aversion').value = 100 - $('bias').value;
+  if (id === 'aversion' && +$('bias').value + +$('aversion').value > 100) $('bias').value = 100 - $('aversion').value;
+  if (id === 'agentErr') renderMatrix();
+  schedule();
+}));
+['training', 'adaptive'].forEach(id => $(id).addEventListener('change', schedule));
+
+function params() {
+  const b = +$('bias').value / 100, a = +$('aversion').value / 100;
+  return {
+    agentErr: +$('agentErr').value, arrivals: +$('arrivals').value, reviewExtraMin: +$('extra').value,
+    mixOverride: { calibrated: Math.max(0, 1 - a - b), bias: b, aversion: a }, sampleOverride: +$('sample').value / 100,
+    training: $('training').checked, adaptive: $('adaptive').checked, modesOverride: { ...state.modes }
+  };
+}
+
+let timer = null;
+function schedule() {
+  for (const id in outs) $('o_' + id).textContent = outs[id]($(id).value);
+  const S = M.SCENARIOS[state.preset], P = params();
+  const same = !state.custom && P.training === S.training && P.adaptive === S.adaptive && Math.abs(P.mixOverride.bias - S.mix.bias) < .01 && Math.abs(P.mixOverride.aversion - S.mix.aversion) < .01 && Math.abs(P.sampleOverride - S.sample) < .01;
+  [...presets.querySelectorAll('button[data-k]')].forEach(b => b.setAttribute('aria-pressed', same && b.dataset.k === state.preset ? 'true' : 'false'));
+  $('customTag').hidden = same;
+  $('pdesc').textContent = same ? S.desc : 'Своя конфигурация на основе «' + S.title + '»: изменены режимы, доверие ревьюеров или механизмы.';
+  $('verdict').textContent = 'Считаю…';
+  clearTimeout(timer); timer = setTimeout(compute, 60);
+}
+
+function avg(a) { return a.reduce((s, x) => s + x, 0) / a.length; }
+function compute() {
+  const P = params();
+  const env = { agentErr: P.agentErr, arrivals: P.arrivals };
+  const baseRef = M.runMany('S0', {}, REPS);                 // удовлетворённость — относительно текущего состояния
+  const base = M.runMany('S0', env, REPS);                    // «Как сейчас» в тех же условиях
+  const runs = M.runMany(state.preset, P, REPS);
+  const g = (arr, f) => arr.map(f).filter(x => x != null);
+  const med = (arr, f) => M.quantile(g(arr, f), .5);
+  const r = {
+    lead: med(runs, x => x.leadMedian), err: med(runs, x => x.prodErrorsMonth), oa: med(runs, x => x.overrideAccuracy),
+    cost: med(runs, x => x.costPerTask), tl: med(runs, x => x.utilPeak.tl), qa: med(runs, x => x.utilPeak.qa), po: med(runs, x => x.utilPeak.po),
+    sat: M.quantile(runs.map((x, i) => M.satisfaction(x, baseRef[i])), .5), ai: runs[0].aiShare,
+    errLo: M.quantile(g(runs, x => x.prodErrorsMonth), .05), errHi: M.quantile(g(runs, x => x.prodErrorsMonth), .95)
+  };
+  const b = { lead: med(base, x => x.leadMedian), err: med(base, x => x.prodErrorsMonth), cost: med(base, x => x.costPerTask), tl: med(base, x => x.utilPeak.tl) };
+  const dl = r.lead / b.lead - 1, de = r.err / b.err - 1, dc = r.cost / b.cost - 1;
+  const pc = v => (v > 0 ? '+' : '−') + fmt(Math.abs(v * 100), 0) + '%';
+  const tile = (t, v, d, goal, ok, rng) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="d">${d}</div>${rng ? `<div class="rng">${rng}</div>` : ''}${goal ? `<div class="g ${ok ? 'ok' : 'bad'}">${ok ? '✓ ' : '✗ '}${goal}</div>` : ''}</div>`;
+  const peak = Math.max(r.tl, r.qa, r.po);
+  $('kpis').innerHTML = [
+    tile('Медиана времени до приёмки', fmt(r.lead) + ' ч', pc(dl) + ' к «Как сейчас» (' + fmt(b.lead) + ' ч)', 'цель кейса −20–30%' + (dl < -.3 ? ', с запасом' : ''), dl <= -.2),
+    tile('Ошибки в production', fmt(r.err) + ' / мес', pc(de) + ' к «Как сейчас» (' + fmt(b.err) + ')', 'цель кейса −20%', de <= -.2, '90% прогонов: ' + fmt(r.errLo) + '–' + fmt(r.errHi)),
+    tile('Override Accuracy', r.oa == null || isNaN(r.oa) ? '—' : fmt(r.oa * 100, 0) + '%', 'когда агент ошибся, человек верно вмешался', r.oa == null || isNaN(r.oa) ? '' : 'цель кейса выше 80%', r.oa > .8),
+    tile('Удовлетворённость (прокси)', fmt(r.sat), 'база кейса 6,5; нагрузка, переделки, рутина, ясность ролей', 'не ниже 6,5', r.sat >= 6.5),
+    tile('Стоимость принятой задачи', Math.round(r.cost).toLocaleString('ru-RU') + ' ₽', pc(dc) + ' к «Как сейчас»; труд + токены + Harness + инциденты', '', true),
+    tile('Пиковая загрузка', fmt(peak * 100, 0) + '%', 'TechLead ' + fmt(r.tl * 100, 0) + '% · PO ' + fmt(r.po * 100, 0) + '% · QA ' + fmt(r.qa * 100, 0) + '%', 'до 100% без очереди', peak < 1),
+    tile('Доля работы с ИИ', fmt(r.ai * 100, 0) + '%', 'агент исполняет — вес 1, готовит черновик или подсказывает — 0,5', 'ориентир кейса около 60%', r.ai >= .5)
+  ].join('');
+  const fails = [dl > -.2 && 'время', de > -.2 && 'качество', !(r.oa > .8) && state.preset !== 'S0' && 'Override Accuracy', r.sat < 6.5 && 'удовлетворённость', peak >= 1 && 'нагрузка'].filter(Boolean);
+  $('verdict').textContent = state.preset === 'S0' && !state.custom ? 'Текущее состояние — точка отсчёта для сравнения.' : fails.length ? 'Не проходит цели кейса: ' + fails.join(', ') + '.' : 'Конфигурация проходит все цели кейса в этих условиях.';
+  $('verdict').className = 'verdict ' + (fails.length && !(state.preset === 'S0' && !state.custom) ? 'bad' : 'ok');
+  drawLoad(runs[0].daily);
+  renderTrace();
+}
+
+// график загрузки
+const LOADS = [['tlUtil', 'TechLead', '#B32949', ''], ['poUtil', 'PO', '#132239', '6 4'], ['qaUtil', 'QA Auto', '#176D7B', '']];
+$('loadLegend').innerHTML = LOADS.map(l => `<span><i style="background:${l[2]}"></i>${l[1]}</span>`).join('');
+let lastDaily = null;
+function drawLoad(daily) {
+  lastDaily = daily; const s = $('load'), W = s.clientWidth, H = s.clientHeight; if (!W) return;
+  const narrow = W < 520, L = 44, R = 12, T = 10, B = 30, n = daily.length;
+  const maxY = Math.max(1.2, ...daily.flatMap(d => [d.tlUtil, d.poUtil, d.qaUtil])) * 1.05;
+  const x = i => L + (W - L - R) * i / (n - 1), y = v => T + (H - T - B) * (1 - v / maxY);
+  const ink = getComputedStyle(document.body).color, mut = getComputedStyle($('status')).color;
+  let h = '';
+  daily.forEach((d, i) => { if (d.release && (i === 0 || !daily[i - 1].release)) { let j = i; while (j < n && daily[j].release) j++; h += `<rect x="${x(i) - 4}" y="${T}" width="${x(j - 1) - x(i) + 8}" height="${H - T - B}" fill="${mut}" opacity=".13"/><text x="${(x(i) + x(j - 1)) / 2}" y="${T + 14}" text-anchor="middle" font-size="12" fill="${mut}">релиз</text>`; } });
+  [0, .5, 1, 1.5, 2, 2.5, 3].filter(v => v <= maxY).forEach(v => { h += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${mut}" stroke-opacity="${v === 1 ? .7 : .2}" ${v === 1 ? 'stroke-dasharray="4 4"' : ''}/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="${mut}">${v * 100}%</text>`; });
+  LOADS.forEach(([k, , c, dash]) => { h += `<polyline fill="none" stroke="${c}" stroke-width="2" ${dash ? `stroke-dasharray="${dash}"` : ''} points="${daily.map((d, i) => x(i) + ',' + y(d[k])).join(' ')}"/>`; });
+  (narrow ? [1, 20, 40] : [1, 5, 10, 15, 20, 25, 30, 35, 40]).forEach(dn => { h += `<text x="${x(dn - 1)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="${mut}">${narrow ? 'день ' : ''}${dn}</text>`; });
+  s.innerHTML = h;
+}
+const ro = new ResizeObserver(() => lastDaily && drawLoad(lastDaily)); ro.observe($('load'));
+
+// реплей
+function renderTrace() {
+  const P = params();
+  const tr = M.traceOne(state.preset, P, traceSeed, null, relTrace);
+  const total = Math.max(tr.result.lead, 1);
+  $('steps').innerHTML = tr.map(e => `<li class="step"><div><b>${e.id}. ${e.name}</b><div class="who">${ROLE_L[e.role]} · <span class="mtag" style="background:${MODE_C[e.mode]};color:${MODE_T[e.mode]}">${e.mode}</span></div></div><div><div class="track" title="${fmt(e.start, 2)}–${fmt(e.end, 2)} ч"><span style="left:${e.start / total * 100}%;width:${Math.max(1, (e.end - e.start) / total * 100)}%;background:${MODE_C[e.mode]}"></span></div></div><div class="notes">${e.notes.join(' · ')} · ${fmt(e.end - e.start, 2)} ч</div></li>`).join('');
+  const esc = tr.result.escReq + tr.result.escCode;
+  $('rres').textContent = 'Заявка закрыта за ' + fmt(tr.result.lead) + ' ч. ' + (esc ? 'В production ушло ошибок: ' + esc + (tr.result.escReq ? ' (в требованиях — ' + tr.result.escReq + ')' : '') + '.' : 'Ошибок в production нет.');
+  $('rres').className = 'res ' + (esc ? 'bad' : 'ok');
+  $('rinfo').textContent = 'Заявка №' + traceSeed;
+}
+$('next').addEventListener('click', () => { traceSeed++; renderTrace(); });
+$('rel').addEventListener('click', () => { relTrace = !relTrace; $('rel').setAttribute('aria-pressed', relTrace); $('rel').textContent = 'Неделя релиза: ' + (relTrace ? 'вкл' : 'выкл'); renderTrace(); });
+
+// допущения
+const A = [
+  ['Команда и доступное время', 'аналитики 3×40%, PO 1×35%, TechLead 1×35%, QA Auto 2×35%, разработчики 9×25% рабочего дня на этот поток', 'состав Track Tracker из презентации; доли — оценка'],
+  ['Ручные трудозатраты', '1,48 ч на заявку, по операциям 0,08–0,35 ч', '28 ч / 20 задач со слайда 8'],
+  ['Ожидание человека', 'экспоненциальное, среднее 0,15–0,40 ч, растёт с загрузкой', 'калибровка на 4,5 ч из кейса'],
+  ['Ошибка человека', '(1,2% + 5,5%·C + 3,5%·W) × вес типа', 'калибровка на 12 ошибок в месяц из кейса'],
+  ['Ошибка агента', '(1% + 20%·(1−AI Affinity)^1,5 + 8%·W) × вес типа', 'агент лучше человека на рутине и хуже на проблемных задачах (Wolfberg; HAAS)'],
+  ['Уместное доверие ревьюеров', 'калиброванное 80% / 92%; automation bias 50% / 98%; aversion 85% / 65% (поймать ошибку / принять верное)', 'Schemmer et al. (2023), Lee & See (2004); профили кейса'],
+  ['Обучение на ошибочных советах', '+8 п. п. поймать ошибку, +4 п. п. принять верное', 'Sharp et al. (2026); Collins et al. (1987)'],
+  ['Перегрузка', 'выше 70% загрузки внимательность падает до −35% (с переключением режимов — до −17,5%)', 'Ge et al. (2025); порог CIT из кейса'],
+  ['Эскалация в HITL', 'агент поднимает 60% своих ошибок и 15% верных результатов', 'оценка'],
+  ['Тесты', 'ловят 75% ошибок кода, 45% при слабых тестах, ошибки требований не ловят', 'оценка'],
+  ['Журнал решений', 'снижает ошибку поиска правила на 40%, пока правила актуальны', 'Mathieu et al. (2000); K. Lewis (2003)'],
+  ['Инцидент в production', '1,5 ч на разбор: разработчик 1,0, QA 0,3, TechLead 0,2', 'оценка'],
+  ['Стоимость', '2 000 ₽/ч, 15 ₽ за вызов агента, 75 ₽ Harness на задачу', 'слайд 8'],
+  ['Удовлетворённость', '6,5 − 2·Δнагрузки − 0,4·Δпеределок + 0,6·снятие рутины + 0,6·(ясность ролей ± профессиональная идентичность)', 'прокси; веса проверяются разбросом ±50%']
+];
+$('assump').tBodies[0].innerHTML = A.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+
+applyPreset('S3');
+}
+</script>
+</body>
+</html>
